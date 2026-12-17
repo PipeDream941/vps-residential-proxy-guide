@@ -1,0 +1,6 @@
+# Clash Verge Rev 全局扩展合并配置（Global Merge）
+# 路径：订阅/配置页 → 全局扩展配置（Merge）
+# 作用：记住每个策略组手动选中的节点，避免重启客户端或重载配置后重置
+
+profile:
+  store-selected: true

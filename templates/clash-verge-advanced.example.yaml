@@ -1,0 +1,337 @@
+# ==============================================================================
+# Clash Verge Rev (Mihomo 内核) 进阶完整配置模板 v2.0
+# ==============================================================================
+# 相比极简版新增：
+#   1. VPS 多协议备线：VLESS-Reality (TCP) + Hysteria2 / TUIC (UDP) + VPS-Fallback 故障转移
+#   2. 专用隔离入口 listeners：
+#      - 127.0.0.1:7896 (claude-only)：通过 sub-rules 锁定 AI 住宅出口，可按需精确放行内网主机
+#      - 127.0.0.1:7898 (cursor-only)：直接锁定 AI-Residential
+#      ⚠️ 端口提醒：启用 7898 listener 时，请在 Clash Verge 设置中保持「独立 SOCKS 端口」关闭，
+#         因为 Clash Verge 默认独立 SOCKS 端口也是 7898，同时开启会冲突！
+#   3. 更精细的国内办公/娱乐应用 DNS 与规则直连（飞书 / 网易云 / 坚果云 / 豆包输入法路径匹配）
+#   4. 可选的 VS Code Marketplace (Anthropic 插件) 路由与 DNS 策略（默认注释，按需开启）
+#
+# 安全与适用边界说明：
+#   - 请替换所有 <...> 占位符（端口请填不带引号的整数），未部署的备线节点请从 proxies 和组内移除。
+#   - 真实配置请保存在本仓库目录之外；切勿在公开仓库提交含真实凭据的文件。
+#   - strict-route: false、dns-hijack 仅劫持 53 端口及内核关闭 ipv6 无法保证拦截应用自带 DoH
+#     或绕过虚拟网卡的原生 IPv6 流量。
+# ==============================================================================
+
+mixed-port: 7897
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+
+profile:
+  store-selected: true
+
+# 专用入口：仅绑定回环地址 127.0.0.1，给明确指定代理的应用使用
+listeners:
+  - name: claude-only
+    type: mixed
+    listen: 127.0.0.1
+    port: 7896
+    udp: false
+    rule: claude-egress
+
+  - name: cursor-only
+    type: mixed
+    listen: 127.0.0.1
+    port: 7898
+    udp: false
+    proxy: AI-Residential
+
+sub-rules:
+  claude-egress:
+    # 默认全部走 AI-Residential；如需在 7896 端口下放行单个公司内网服务，取消注释并精确填写域名：
+    # - AND,((DOMAIN,git.corp.example),(DST-PORT,443)),DIRECT
+    - MATCH,AI-Residential
+
+# 可选：为无公网解析的内网域名提供静态 hosts 映射（默认注释，按需启用）
+# hosts:
+#   git.corp.example: <INTERNAL_HOST_IP>
+
+tun:
+  enable: true
+  stack: gvisor
+  auto-route: true
+  auto-detect-interface: true
+  strict-route: false
+  dns-hijack:
+    - any:53
+
+sniffer:
+  enable: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - "Mijia Cloud"
+    - "+.push.apple.com"
+
+find-process-mode: always
+
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+  direct-nameserver:
+    - https://223.5.5.5/dns-query#DIRECT
+    - https://223.6.6.6/dns-query#DIRECT
+  # 关键：让直连域名同样遵循 nameserver-policy，避免内网直连域名回退到公网 direct-nameserver
+  direct-nameserver-follow-policy: true
+  nameserver:
+    - https://1.0.0.1/dns-query#Proxy
+  fallback: []
+  fake-ip-filter:
+    - "*.lan"
+    - localhost
+    - "*.local"
+  nameserver-policy:
+    # ===== AI 住宅出口域名：DoH 走 AI-Residential =====
+    "+.claude.ai":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claude.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.anthropic.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.anthropic-static.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claudeusercontent.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claudemcpcontent.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor.sh":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursorapi.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor-cdn.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursorvm.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    # ===== 可选：VS Code Marketplace Anthropic 插件域名 DNS 策略（配合下方规则一并取消注释）=====
+    # "anthropic.gallerycdn.vsassets.io":
+    #   - https://1.0.0.1/dns-query#AI-Residential
+    # "anthropic.gallery.vsassets.io":
+    #   - https://1.0.0.1/dns-query#AI-Residential
+    # ===== 国内及办公软件域名：DoH 走 DIRECT =====
+    "geosite:cn":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.feishu.cn":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.feishucdn.com":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.feishustatic.com":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.music.163.com":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.music.126.net":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    "+.nutstore.net":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+    # ===== 可选：企业内网域名指定内网 DNS =====
+    # "sonar.corp.example":
+    #   - <CORP_DNS_IP>
+
+proxies:
+  # 1. VPS 主线：VLESS + XTLS-Vision + Reality (TCP)
+  - name: VPS-Reality
+    type: vless
+    server: "<YOUR_VPS_IP>"
+    port: 443
+    uuid: "<YOUR_UUID>"
+    network: tcp
+    tls: true
+    udp: true
+    flow: xtls-rprx-vision
+    servername: "<YOUR_REALITY_SNI>"
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: "<YOUR_REALITY_PUBLIC_KEY>"
+      short-id: "<YOUR_SHORT_ID>"
+
+  # 2. VPS 备线 A：Hysteria2 (UDP/QUIC，晚高峰高丢包时表现较好；未部署请删掉)
+  #    安全建议：使用正规证书并保持 skip-cert-verify: false；
+  #    若使用自签证书，建议在 Mihomo 中配置 fingerprint 固定证书指纹，勿长期跳过证书校验。
+  - name: VPS-Hy2
+    type: hysteria2
+    server: "<YOUR_VPS_IP>"
+    port: <YOUR_HY2_PORT>
+    password: "<YOUR_HY2_PASSWORD>"
+    sni: "<YOUR_HY2_SNI>"
+    skip-cert-verify: false
+    up: "50 Mbps"
+    down: "300 Mbps"
+    alpn:
+      - h3
+
+  # 3. VPS 备线 B：TUIC (UDP/QUIC，S-UI 可建；未部署请删掉)
+  #    注意：Mihomo TUIC 使用 sni（非 servername），应填写 TUIC 证书对应的独立域名；
+  #    默认开启证书校验（skip-cert-verify: false），避免自动故障转移后暴露于中间人攻击。
+  - name: VPS-TUIC
+    type: tuic
+    server: "<YOUR_VPS_IP>"
+    port: 443
+    uuid: "<YOUR_UUID>"
+    password: "<YOUR_TUIC_PASSWORD>"
+    sni: "<YOUR_TUIC_SNI>"
+    skip-cert-verify: false
+    alpn:
+      - h3
+      - h2
+      - http/1.1
+    congestion-controller: bbr
+
+  # 4. 美国静态住宅 IP（通过 dialer-proxy 经 VPS 中转）
+  #    - Reality/Hy2/TUIC 隧道在 VPS 终止；若住宅商支持 HTTPS 代理，请启用 tls: true
+  #      以同时加密「VPS ↔ 住宅服务商」之间的代理认证凭据。
+  #    - dialer-proxy 说明：
+  #      * 填 VPS-Reality：路径完全固定可预测，但主线 TCP 故障时需手动改前置；
+  #      * 填 VPS-Fallback：主线失效时住宅链路也会随已验证备线自动故障转移。
+  - name: US-Residential-via-VPS
+    type: http
+    server: "<RESIDENTIAL_PROXY_HOST_OR_IP>"
+    port: <RESIDENTIAL_PORT>
+    username: "<RESIDENTIAL_USERNAME>"
+    password: "<RESIDENTIAL_PASSWORD>"
+    # tls: true
+    # skip-cert-verify: false
+    dialer-proxy: VPS-Fallback
+
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - VPS-Fallback
+      - VPS-Reality
+      - VPS-Hy2
+      - VPS-TUIC
+      - US-Residential-via-VPS
+
+  # 按顺序故障转移：优先 TCP Reality，不通时自动切 UDP 备线（请确保备线证书校验已正确配置）
+  - name: VPS-Fallback
+    type: fallback
+    proxies:
+      - VPS-Reality
+      - VPS-Hy2
+      - VPS-TUIC
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+
+  # AI 住宅专用组：故意不加 DIRECT
+  - name: AI-Residential
+    type: select
+    proxies:
+      - US-Residential-via-VPS
+      - VPS-Fallback
+
+rules:
+  # ===== 企业内网直连示例（按需取消注释，或改用 profile-script-intranet.example.js）=====
+  # - DOMAIN,sonar.corp.example,DIRECT
+  # - DOMAIN,git.corp.example,DIRECT
+
+  # ===== Gemini 默认走 Proxy 组 =====
+  - DOMAIN,gemini.google.com,Proxy
+
+  # ===== Cursor 系列（禁 UDP + 住宅 IP）=====
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor.sh)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursorapi.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor-cdn.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursorvm.com)),REJECT
+  - DOMAIN-SUFFIX,cursor.sh,AI-Residential
+  - DOMAIN-SUFFIX,cursor.com,AI-Residential
+  - DOMAIN-SUFFIX,cursorapi.com,AI-Residential
+  - DOMAIN-SUFFIX,cursor-cdn.com,AI-Residential
+  - DOMAIN-SUFFIX,cursorvm.com,AI-Residential
+
+  # ===== Claude / Anthropic 系列（禁 UDP + 住宅 IP）=====
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claude.ai)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claude.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,anthropic.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,anthropic-static.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claudeusercontent.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claudemcpcontent.com)),REJECT
+  - DOMAIN-SUFFIX,claude.ai,AI-Residential
+  - DOMAIN-SUFFIX,claude.com,AI-Residential
+  - DOMAIN-SUFFIX,anthropic.com,AI-Residential
+  - DOMAIN-SUFFIX,anthropic-static.com,AI-Residential
+  - DOMAIN-SUFFIX,claudeusercontent.com,AI-Residential
+  - DOMAIN-SUFFIX,claudemcpcontent.com,AI-Residential
+
+  # ===== 可选：VS Code / Cursor 安装 Anthropic 插件遇阻时，与上方 DNS 策略一并取消注释 =====
+  # - AND,((NETWORK,UDP),(DOMAIN,anthropic.gallerycdn.vsassets.io)),REJECT
+  # - AND,((NETWORK,UDP),(DOMAIN,anthropic.gallery.vsassets.io)),REJECT
+  # - DOMAIN,anthropic.gallerycdn.vsassets.io,AI-Residential
+  # - DOMAIN,anthropic.gallery.vsassets.io,AI-Residential
+
+  # ===== 局域网 / 内网段直连（no-resolve 仅阻止本规则主动发起 DNS；已知 IP 仍会命中）=====
+  - GEOIP,Private,DIRECT,no-resolve
+
+  # ===== OpenAI / ChatGPT（禁 UDP/443 QUIC + 默认走 Proxy 组）=====
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,chatgpt.com)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,openai.com)),REJECT
+  - DOMAIN-SUFFIX,chatgpt.com,Proxy
+  - DOMAIN-SUFFIX,openai.com,Proxy
+  - DOMAIN-SUFFIX,oaistatic.com,Proxy
+  - DOMAIN-SUFFIX,oaiusercontent.com,Proxy
+
+  # ===== 常用国内办公/娱乐与包源直连 =====
+  - DOMAIN-SUFFIX,npmjs.com,DIRECT
+  - DOMAIN-SUFFIX,npmjs.org,DIRECT
+  - DOMAIN-SUFFIX,feishu.cn,DIRECT
+  - DOMAIN-SUFFIX,feishucdn.com,DIRECT
+  - DOMAIN-SUFFIX,feishustatic.com,DIRECT
+  - DOMAIN-SUFFIX,music.163.com,DIRECT
+  - DOMAIN-SUFFIX,music.126.net,DIRECT
+  - DOMAIN-SUFFIX,nutstore.net,DIRECT
+
+  # ===== 国产字节系 / 豆包输入法直连（macOS 路径正则 + 进程名 + 域名三保险）=====
+  - PROCESS-NAME,DoubaoIme,DIRECT
+  - PROCESS-PATH-REGEX,^/Library/Input Methods/DoubaoIme[.]app/,DIRECT
+  - DOMAIN-SUFFIX,doubao.com,DIRECT
+  - DOMAIN-SUFFIX,doubao.com.cn,DIRECT
+  - DOMAIN-SUFFIX,bytedance.com,DIRECT
+  - DOMAIN-SUFFIX,bytecdn.cn,DIRECT
+  - DOMAIN-SUFFIX,byteimg.com,DIRECT
+  - DOMAIN-SUFFIX,bytetos.com,DIRECT
+  - DOMAIN-SUFFIX,ibytedtos.com,DIRECT
+  - DOMAIN-SUFFIX,snssdk.com,DIRECT
+  - DOMAIN-SUFFIX,volces.com,DIRECT
+  - DOMAIN-SUFFIX,volcengine.com,DIRECT
+  - DOMAIN-SUFFIX,douyin.com,DIRECT
+  - DOMAIN-SUFFIX,toutiao.com,DIRECT
+  - DOMAIN-SUFFIX,zijieapi.com,DIRECT
+  - DOMAIN-SUFFIX,bdurl.net,DIRECT
+  - DOMAIN-SUFFIX,pstatp.com,DIRECT
+  - DOMAIN-SUFFIX,ibytedapm.com,DIRECT
+
+  # ===== 兜底 =====
+  - GEOSITE,CN,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy

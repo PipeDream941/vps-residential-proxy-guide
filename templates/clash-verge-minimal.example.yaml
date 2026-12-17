@@ -1,0 +1,229 @@
+# ==============================================================================
+# Clash Verge Rev (Mihomo 内核) 极简主力配置模板 v2.0
+# ==============================================================================
+# 架构：
+#   - 日常翻墙 / ChatGPT / Gemini → 自建美国 VPS（VLESS-Reality）
+#   - Claude / Cursor → 美国静态住宅 IP（通过 dialer-proxy 经 VPS-Reality 转发）
+#   - 国内应用 / 字节系 / npm / 局域网 → DIRECT
+#
+# 安全与适用边界说明：
+#   1. 使用前请将所有 <...> 占位符替换为真实值（端口请填整数，不要加引号），
+#      并把填好真实凭据的文件保存在本仓库目录之外。
+#   2. Reality 加密隧道覆盖「本地 ↔ 自建 VPS」一段；若住宅代理使用普通明文 HTTP，
+#      「VPS ↔ 住宅服务商」一段的代理认证头不加密（HTTPS 目标内容本身仍端到端加密）。
+#      如住宅服务商支持 HTTPS 代理，强烈建议开启 tls: true 且不跳过证书校验。
+#   3. strict-route: false、dns-hijack 仅劫持 53 端口及内核禁用 ipv6 无法保证拦截
+#      应用自带 DoH（如浏览器安全 DNS）或绕过虚拟网卡的原生 IPv6 流量，请按需关闭浏览器自带 DoH。
+#   4. 在 Clash Verge Rev 设置中保持「DNS 覆写」关闭，否则本文件的 nameserver-policy 会被覆盖。
+# ==============================================================================
+
+mixed-port: 7897
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+
+profile:
+  store-selected: true
+
+tun:
+  enable: true
+  # macOS 上 Clash Verge Rev 2.5+ 常用 gvisor；如遇兼容问题可改为 system 或 mixed
+  stack: gvisor
+  auto-route: true
+  auto-detect-interface: true
+  strict-route: false
+  dns-hijack:
+    - any:53
+
+# 开启域名嗅探：拦截硬编码 IP 连接的应用（如部分输入法/桌面端），还原域名以命中分流规则
+sniffer:
+  enable: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - "Mijia Cloud"
+    - "+.push.apple.com"
+
+# 允许按进程名分流（配合 PROCESS-NAME 规则兜底国产应用）
+find-process-mode: always
+
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  # 用于解析下方 DoH 域名本身
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  # 解析代理节点域名使用国内加密 DNS
+  proxy-server-nameserver:
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+  # 直连流量 DNS，并确保直连域名依然遵循 nameserver-policy（便于内网域名分流）
+  direct-nameserver:
+    - https://223.5.5.5/dns-query#DIRECT
+    - https://223.6.6.6/dns-query#DIRECT
+  direct-nameserver-follow-policy: true
+  # 默认解析经 Proxy 出口的加密 DoH，不设明文 TCP fallback，减少本地 DNS 泄漏
+  nameserver:
+    - https://1.0.0.1/dns-query#Proxy
+  fallback: []
+  fake-ip-filter:
+    - "*.lan"
+    - localhost
+    - "*.local"
+  # 关键防泄漏：AI 域名通过 #AI-Residential 指定 DoH 经同一住宅出口解析；国内域名走 #DIRECT
+  nameserver-policy:
+    "+.claude.ai":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claude.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.anthropic.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.anthropic-static.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claudeusercontent.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.claudemcpcontent.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor.sh":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursorapi.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursor-cdn.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "+.cursorvm.com":
+      - https://1.0.0.1/dns-query#AI-Residential
+    "geosite:cn":
+      - https://223.5.5.5/dns-query#DIRECT
+      - https://223.6.6.6/dns-query#DIRECT
+
+proxies:
+  # 1. 自建美国 VPS 主节点（VLESS + XTLS-Vision + Reality）
+  - name: VPS-Reality
+    type: vless
+    server: "<YOUR_VPS_IP>"
+    port: 443
+    uuid: "<YOUR_UUID>"
+    network: tcp
+    tls: true
+    udp: true
+    flow: xtls-rprx-vision
+    servername: "<YOUR_REALITY_SNI>"
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: "<YOUR_REALITY_PUBLIC_KEY>"
+      short-id: "<YOUR_SHORT_ID>"
+
+  # 2. 美国静态住宅 IP（账号密码鉴权 + dialer-proxy 经 VPS-Reality 中转）
+  #    - Reality 隧道在 VPS 终止，保护「本地 ↔ VPS」这段跨境链路不被干扰；
+  #    - 若你的住宅服务商支持 HTTPS 代理，请取消 tls: true 注释（保持 skip-cert-verify: false）
+  #      以同时加密「VPS ↔ 住宅代理」之间的认证凭据；
+  #    - 请把 <RESIDENTIAL_PORT> 替换为不带引号的整数端口。
+  - name: US-Residential-via-VPS
+    type: http
+    server: "<RESIDENTIAL_PROXY_HOST_OR_IP>"
+    port: <RESIDENTIAL_PORT>
+    username: "<RESIDENTIAL_USERNAME>"
+    password: "<RESIDENTIAL_PASSWORD>"
+    # tls: true
+    # skip-cert-verify: false
+    dialer-proxy: VPS-Reality
+
+proxy-groups:
+  # 日常翻墙、ChatGPT、Gemini 及其他海外流量（手选组，开启 store-selected 后会记住手动切换）
+  - name: Proxy
+    type: select
+    proxies:
+      - VPS-Reality
+      - US-Residential-via-VPS
+
+  # Claude / Cursor 专用住宅出口
+  # 注意：故意不放 DIRECT，防止住宅异常时静默切回国内 IP 触发账号风控
+  - name: AI-Residential
+    type: select
+    proxies:
+      - US-Residential-via-VPS
+      - VPS-Reality
+
+rules:
+  # ===== Gemini 默认走 Proxy 组 =====
+  - DOMAIN,gemini.google.com,Proxy
+
+  # ===== Cursor 系列：先禁 UDP（HTTP 代理不转发 UDP），再走住宅 IP =====
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor.sh)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursorapi.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursor-cdn.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,cursorvm.com)),REJECT
+  - DOMAIN-SUFFIX,cursor.sh,AI-Residential
+  - DOMAIN-SUFFIX,cursor.com,AI-Residential
+  - DOMAIN-SUFFIX,cursorapi.com,AI-Residential
+  - DOMAIN-SUFFIX,cursor-cdn.com,AI-Residential
+  - DOMAIN-SUFFIX,cursorvm.com,AI-Residential
+
+  # ===== Claude / Anthropic 系列：先禁 UDP，再走住宅 IP =====
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claude.ai)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claude.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,anthropic.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,anthropic-static.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claudeusercontent.com)),REJECT
+  - AND,((NETWORK,UDP),(DOMAIN-SUFFIX,claudemcpcontent.com)),REJECT
+  - DOMAIN-SUFFIX,claude.ai,AI-Residential
+  - DOMAIN-SUFFIX,claude.com,AI-Residential
+  - DOMAIN-SUFFIX,anthropic.com,AI-Residential
+  - DOMAIN-SUFFIX,anthropic-static.com,AI-Residential
+  - DOMAIN-SUFFIX,claudeusercontent.com,AI-Residential
+  - DOMAIN-SUFFIX,claudemcpcontent.com,AI-Residential
+
+  # ===== 局域网 / 内网段直连（no-resolve 仅阻止本规则主动发起 DNS；已知 IP 仍会命中）=====
+  - GEOIP,Private,DIRECT,no-resolve
+
+  # ===== OpenAI / ChatGPT：拦截 QUIC (UDP/443) 防止 ab.chatgpt.com 泄漏国内 IP =====
+  # 实测多数廉价住宅 IP 在 chatgpt.com 反而容易 403，固定 VPS 直出通常更稳定
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,chatgpt.com)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,openai.com)),REJECT
+  - DOMAIN-SUFFIX,chatgpt.com,Proxy
+  - DOMAIN-SUFFIX,openai.com,Proxy
+  - DOMAIN-SUFFIX,oaistatic.com,Proxy
+  - DOMAIN-SUFFIX,oaiusercontent.com,Proxy
+
+  # ===== 开发高频包源直连（节省 VPS 流量；如需代理可删除）=====
+  - DOMAIN-SUFFIX,npmjs.com,DIRECT
+  - DOMAIN-SUFFIX,npmjs.org,DIRECT
+
+  # ===== 国产字节系 / 豆包输入法直连（进程 + 域名双保险）=====
+  - PROCESS-NAME,DoubaoIme,DIRECT
+  - DOMAIN-SUFFIX,doubao.com,DIRECT
+  - DOMAIN-SUFFIX,doubao.com.cn,DIRECT
+  - DOMAIN-SUFFIX,bytedance.com,DIRECT
+  - DOMAIN-SUFFIX,bytecdn.cn,DIRECT
+  - DOMAIN-SUFFIX,byteimg.com,DIRECT
+  - DOMAIN-SUFFIX,bytetos.com,DIRECT
+  - DOMAIN-SUFFIX,ibytedtos.com,DIRECT
+  - DOMAIN-SUFFIX,snssdk.com,DIRECT
+  - DOMAIN-SUFFIX,volces.com,DIRECT
+  - DOMAIN-SUFFIX,volcengine.com,DIRECT
+  - DOMAIN-SUFFIX,douyin.com,DIRECT
+  - DOMAIN-SUFFIX,toutiao.com,DIRECT
+  - DOMAIN-SUFFIX,zijieapi.com,DIRECT
+  - DOMAIN-SUFFIX,bdurl.net,DIRECT
+  - DOMAIN-SUFFIX,pstatp.com,DIRECT
+  - DOMAIN-SUFFIX,ibytedapm.com,DIRECT
+
+  # ===== 兜底 =====
+  - GEOSITE,CN,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy
