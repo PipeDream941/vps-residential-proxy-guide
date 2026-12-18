@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-57534e?style=flat-square&labelColor=f4f0e8&color=1d4ed8" alt="Platform" />
-  <img src="https://img.shields.io/badge/Clash%20Verge%20Rev-2.5%2B%20%2F%20Mihomo-0f766e?style=flat-square&labelColor=f4f0e8" alt="Clash Verge Rev" />
-  <img src="https://img.shields.io/badge/version-v2.0%20Battle--Tested-c25934?style=flat-square&labelColor=f4f0e8" alt="Version" />
-  <img src="https://img.shields.io/badge/license-MIT-b45309?style=flat-square&labelColor=f4f0e8" alt="License" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-55514b?style=flat-square&labelColor=ebe6dc" alt="Platform" />
+  <img src="https://img.shields.io/badge/Clash%20Verge%20Rev-2.5%2B%20%2F%20Mihomo-55514b?style=flat-square&labelColor=ebe6dc" alt="Clash Verge Rev" />
+  <img src="https://img.shields.io/badge/version-v2.0%20Battle--Tested-c96442?style=flat-square&labelColor=ebe6dc" alt="Version" />
+  <img src="https://img.shields.io/badge/license-MIT-55514b?style=flat-square&labelColor=ebe6dc" alt="License" />
 </p>
 
 <p align="center">
@@ -75,9 +75,9 @@
 
 三股流量在本地 **Clash Verge Rev（Mihomo 内核）** 一眼分清，互不干扰：
 
-- 🟠 **高风控 AI（Claude / Cursor）**：禁 UDP → 加密进自建 VPS → `dialer-proxy` 经美国静态住宅 IP 出站，DNS 同步走 `#AI-Residential`，策略组**不放 `DIRECT`**。
-- 🔵 **常规海外（ChatGPT / Gemini / GitHub）**：拦截 OpenAI QUIC → 加密进自建 VPS 直接出站，延迟低、不耗住宅流量、IP 永久固定。
-- 🟢 **国内与办公内网（豆包 / 飞书 / npm / 内网 GitLab）**：嗅探 + 进程 + `geosite:cn` 命中 `DIRECT`，原速直连不绕路。
+- **高风控 AI（Claude / Cursor）**：禁 UDP → 加密进自建 VPS → `dialer-proxy` 经美国静态住宅 IP 出站，DNS 同步走 `#AI-Residential`，策略组**不放 `DIRECT`**。
+- **常规海外（ChatGPT / Gemini / GitHub）**：拦截 OpenAI QUIC → 加密进自建 VPS 直接出站，延迟低、不耗住宅流量、IP 永久固定。
+- **国内与办公内网（豆包 / 飞书 / npm / 内网 GitLab）**：嗅探 + 进程 + `geosite:cn` 命中 `DIRECT`，原速直连不绕路。
 
 ---
 
